@@ -153,13 +153,16 @@
       #gridView:not(.hidden) { display: block; height: auto; overflow: visible; padding: 92px 16px 110px; }
       #gridView #gridStrip { display: block; height: auto; overflow: visible; }
       #gridView #gridTrack {
-        display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; row-gap: 0;
+        /* minmax(0, 1fr): two equal columns. Plain 1fr grows to fit the longest
+           one-line title, so loading a photo with a long title widened a
+           column and shuffled every photo above the one being looked at. */
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: 0;
         grid-auto-rows: 1px; grid-auto-flow: row dense; align-items: start;
         min-width: 0; margin: 0; padding: 0;
       }
       #gridView .grid-copy { display: contents; }
       #gridView .grid-copy:not(:first-child) { display: none; }
-      #gridView .photo-item { display: block; width: auto; height: auto; max-height: none; }
+      #gridView .photo-item { display: block; width: auto; height: auto; max-height: none; min-width: 0; }
       #gridView .photo-item .photo-img { width: 100%; height: auto; }
       /* Label: the photo's title, one line in muted text, "…" if long. */
       #gridView .photo-item > span:last-child {

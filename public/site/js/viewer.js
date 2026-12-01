@@ -33,6 +33,9 @@
   // instead of touching the address bar or leaving the page.
   var EMBED = window.parent !== window && /[?&]embed=1(&|$)/.test(location.search);
   if (EMBED) document.documentElement.classList.add("v-embed");
+  // Loaded ahead of time by the gallery, hidden (?warm=1): stays paused —
+  // no work each frame — until the gallery shows it ("oww-show").
+  var WARM = EMBED && /[?&]warm=1(&|$)/.test(location.search);
 
   function tellParent(type, extra) {
     if (!EMBED) return;
@@ -513,8 +516,8 @@
   scrollRailTo(start, false);
   layoutRail(true);
   railSettled = true;
-  railLooping = true;
-  requestAnimationFrame(railLoop);
+  if (WARM) railPaused = true;
+  else { railLooping = true; requestAnimationFrame(railLoop); }
 
   // In the gallery's frame: say when the strip is built (the gallery shows
   // the viewer then, keeping its zoomed copy over the photo) and when photo k

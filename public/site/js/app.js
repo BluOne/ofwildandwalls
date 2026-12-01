@@ -224,8 +224,15 @@
       return gridSection.classList.contains("hidden") ? "flow" : "grid";
     }
 
+    // Phones: Grid scrolls the page itself (a wall, not the sideways strip),
+    // so its place is the page's scroll position — kept here across a switch
+    // to Flow and back, as the strip keeps its own on larger screens.
+    var phoneGridMQ = window.matchMedia("(max-width: 767.98px)");
+    var gridPageY = 0;
+
     function switchView(view) {
       if (view === currentView()) return;
+      if (view === "flow" && phoneGridMQ.matches) gridPageY = window.scrollY;
 
       // Remember the tab for this browser tab, so reloading or coming back
       // from a photo page opens the same view.
@@ -240,6 +247,7 @@
         gridSection.classList.remove("hidden");
 
         if (restoreGridScroll) restoreGridScroll();
+        if (phoneGridMQ.matches && gridPageY) window.scrollTo(0, gridPageY);
       } else {
         gridSection.classList.add("hidden");
         flowSection.classList.remove("hidden");
@@ -2232,9 +2240,15 @@
     // strip, and every wheel event is handled here. Left to the browser, a
     // sideways swipe that runs past the first or last photo is taken by
     // Chrome as "go back / forward" and shows its blue arrow.
+    // Below 768px Grid is a wall that scrolls down with the page (head.ejs),
+    // so there the wheel is left to scroll the page.
+    var gridWallMQ = window.matchMedia("(max-width: 767.98px)");
+
     strip.addEventListener(
       "wheel",
       function (e) {
+        if (gridWallMQ.matches) return;
+
         e.preventDefault();
 
         var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -2663,11 +2677,15 @@
 
       var shown = items.filter(function (a) { return a.style.display !== "none"; });
 
-      // Let each photo take its natural height, then size its span to it.
-      shown.forEach(function (a) { a.style.gridRowEnd = "span 1"; });
-      shown.forEach(function (a) {
-        var h = a.getBoundingClientRect().height;
-        a.style.gridRowEnd = "span " + Math.max(1, Math.ceil(h + GRID_GAP));
+      // Size each photo's span to its natural height. The track has
+      // align-items: start (head.ejs), so a photo keeps that height whatever
+      // its current span — no need to collapse them first, which shrank the
+      // page for a moment and threw the scroll back to the top whenever more
+      // photos loaded. All heights are read first, then all spans written,
+      // so the browser lays the page out once instead of once per photo.
+      var heights = shown.map(function (a) { return a.getBoundingClientRect().height; });
+      shown.forEach(function (a, i) {
+        a.style.gridRowEnd = "span " + Math.max(1, Math.ceil(heights[i] + GRID_GAP));
       });
     }
 
@@ -3614,13 +3632,23 @@
       warm = null;
       warmLoading = qs;
       frameQs = qs;
-      setFrame("/photo/" + encodeURIComponent(first.slug) + "?" + (qs ? qs + "&" : "") + "embed=1");
+      setFrame("/photo/" + encodeURIComponent(first.slug) + "?" + (qs ? qs + "&" : "") + "warm=1&embed=1");
     }
+
+    // Loading the viewer takes the main thread for a moment, so it waits
+    // until the visitor has stopped scrolling / dragging for a bit — never
+    // a hitch in the middle of a scroll.
+    var lastInput = 0, QUIET = 1500;
+    ["scroll", "wheel", "pointerdown", "pointermove", "touchmove", "keydown"].forEach(function (t) {
+      window.addEventListener(t, function () { lastInput = Date.now(); }, { passive: true, capture: true });
+    });
 
     var warmTimer = 0;
     function scheduleWarmUp(delay) {
       clearTimeout(warmTimer);
       warmTimer = setTimeout(function () {
+        var busy = Date.now() - lastInput;
+        if (busy < QUIET) { scheduleWarmUp(QUIET - busy + 50); return; }
         if ("requestIdleCallback" in window) requestIdleCallback(warmUp, { timeout: 2000 });
         else warmUp();
       }, delay);
