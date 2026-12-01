@@ -73,8 +73,9 @@
   .dark #viewer .vcirc:hover, .dark #viewer .vdet:hover { background: rgba(52,52,52,.92) !important; color: #fff; }
   .vcirc svg { width: 17px; height: 17px; }
   #viewer .vdet { height: 34px; padding: 0 14px 0 11px !important; font-size: 13px; gap: 6px; }
-  #viewer .vdet[aria-pressed="true"] { background: #fff !important; color: #141414 !important; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-  .dark #viewer .vdet[aria-pressed="true"] { background: #0b0b0b !important; color: #fff !important; box-shadow: none; }
+  /* "Hide details" (pressed): black in the light theme, white in the dark theme. */
+  #viewer .vdet[aria-pressed="true"] { background: #141414 !important; color: #fff !important; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .dark #viewer .vdet[aria-pressed="true"] { background: #fff !important; color: #141414 !important; box-shadow: none; }
 
   /* details: floating card on desktop, bottom sheet on phones */
   .vpanel { position: absolute; z-index: 3; top: 64px; right: 20px; max-height: calc(100% - 128px); width: 360px;
