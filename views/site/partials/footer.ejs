@@ -20,16 +20,23 @@
       <%# ── Phone trigger — below md (768px) the row collapses into this panel. From md up the
              filters sit in one row; if active filters make that row wider than the screen,
              app.js adds .oww-compact to the nav and it folds back into this panel. ── %>
-      <button type="button" id="filtersToggle" aria-expanded="false" aria-controls="filtersGroup" class="md:hidden flex items-center gap-2 px-5 py-3 rounded-[26px] bg-paper dark:bg-nightpill shadow-[0_6px_28px_rgba(0,0,0,0.13)] dark:shadow-[0_6px_28px_rgba(0,0,0,0.6)] text-[15px] text-ink/85 dark:text-white/85">
-        <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span>Filters</span><span id="filtersCount" class="hidden w-1.5 h-1.5 rounded-full bg-[#F4B508]" role="status"></span>
-      </button>
+      <div id="phoneTriggers" class="md:hidden flex items-center gap-2">
+        <%# Search has its own round button on phones (the panel's Search row is hidden there). %>
+        <button type="button" id="searchFab" aria-label="Search" class="relative flex items-center justify-center w-12 h-12 rounded-full bg-paper dark:bg-nightpill shadow-[0_6px_28px_rgba(0,0,0,0.13)] dark:shadow-[0_6px_28px_rgba(0,0,0,0.6)] text-ink/85 dark:text-white/85">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <span id="searchDot" class="hidden absolute top-2.5 right-2.5 w-1.5 h-1.5 rounded-full bg-[#F4B508]" role="status"></span>
+        </button>
+        <button type="button" id="filtersToggle" aria-expanded="false" aria-controls="filtersGroup" aria-label="Filters" class="relative flex items-center justify-center w-12 h-12 rounded-full bg-paper dark:bg-nightpill shadow-[0_6px_28px_rgba(0,0,0,0.13)] dark:shadow-[0_6px_28px_rgba(0,0,0,0.6)] text-ink/85 dark:text-white/85">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="sr-only">Filters</span><span id="filtersCount" class="hidden absolute top-2.5 right-2.5 w-1.5 h-1.5 rounded-full bg-[#F4B508]" role="status"></span>
+        </button>
+      </div>
 
-      <div id="filtersGroup" class="hidden w-[calc(100vw-2rem)] max-w-[314px] p-2 rounded-[20px] absolute bottom-[calc(100%+12px)] right-0
+      <div id="filtersGroup" class="hidden w-[calc(100vw-2rem)] max-w-[300px] p-2 rounded-[20px] absolute bottom-[calc(100%+12px)] right-0
            md:flex md:flex-row md:items-center md:gap-1 md:static md:translate-x-0 md:w-auto md:max-w-none md:p-2 md:rounded-[26px]
            bg-paper dark:bg-nightpill shadow-[0_6px_28px_rgba(0,0,0,0.13)] dark:shadow-[0_6px_28px_rgba(0,0,0,0.6)]">
 
         <%# ── Search: clicking it turns the bar into a search field (see #searchBar) ── %>
-        <div class="relative mb-1 md:mb-0">
+        <div id="searchRow" class="hidden md:block relative mb-1 md:mb-0">
           <button type="button" id="searchBtn" data-filter="search" class="w-full md:w-auto flex items-center gap-2.5 px-4 py-2 md:py-2.5 rounded-[18px] text-[15px] md:text-[16px] whitespace-nowrap text-ink/85 dark:text-white/85 hover:bg-black/[0.04] dark:hover:bg-white/[0.07] transition-colors">
             <svg class="w-4 h-4 md:w-[18px] md:h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span>Search</span>
           </button>

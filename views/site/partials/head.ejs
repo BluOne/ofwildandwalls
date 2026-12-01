@@ -56,7 +56,8 @@
     /* ── Filter bar fold-back: from md up the filters are one row, but when
        active filters make it wider than the screen app.js adds .oww-compact
        and the row folds back into the "Filters" button + panel (phone style). ── */
-    #filterBar.oww-compact #filtersToggle { display: flex !important; }
+    #filterBar.oww-compact #phoneTriggers { display: flex !important; }
+    #filterBar.oww-compact #searchRow { display: none !important; }
     #filterBar.oww-compact #filtersGroup.hidden { display: none !important; }
     #filterBar.oww-compact #filtersGroup:not(.hidden) {
       display: block !important; position: absolute !important;
@@ -179,6 +180,8 @@
         max-height: calc(100dvh - 120px); overflow-y: auto; overscroll-behavior: contain;
       }
       #filtersGroup > div.relative { display: flex; flex-direction: column; }
+      /* Search has its own round button next to Filters on phones. */
+      #filtersGroup > #searchRow { display: none; }
       #filtersGroup .oww-dropdown {
         position: static !important; order: 2; transform: none !important;
         width: auto !important; margin: 6px 0 4px; box-shadow: none !important;

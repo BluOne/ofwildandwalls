@@ -501,9 +501,16 @@
     // Phones/tablets: the collapsed "Filters" button shows how many are on.
     var countEl = document.getElementById("filtersCount");
 
+    // Search has its own round button (and dot) on phones, so it isn't counted here.
+    var searchDot = document.getElementById("searchDot");
+    if (searchDot) {
+      searchDot.classList.toggle("hidden", !activeFilters.search);
+      searchDot.setAttribute("aria-label", activeFilters.search ? "Search on" : "");
+    }
+
     if (countEl) {
       var n = Object.keys(activeFilters).filter(function (type) {
-        return !!activeFilters[type];
+        return type !== "search" && !!activeFilters[type];
       }).length;
 
       // A dot (as in the design); the number is read out for screen readers.
@@ -1443,6 +1450,15 @@
       e.stopPropagation();
       open();
     });
+
+    // Phones: the round search button next to Filters.
+    var fab = document.getElementById("searchFab");
+    if (fab) {
+      fab.addEventListener("click", function (e) {
+        e.stopPropagation();
+        open();
+      });
+    }
 
     input.addEventListener("input", function () {
       clearTimeout(timer);
