@@ -8,6 +8,7 @@ import siteRouter from "./routes/site";
 import adminRouter from "./routes/admin";
 import { imageBaseUrl } from "./utils/imageVariants";
 import { startBulkUploadWorker } from "./controllers/bulkUploadController";
+import { warmThumbSprite } from "./controllers/siteController";
 
 const app = express();
 
@@ -65,4 +66,6 @@ app.listen(PORT, "0.0.0.0", () => {
     console.log(`Admin panel available at /admin/photos`);
     // Processes queued Bulk upload rows in the background.
     startBulkUploadWorker();
+    // One image with every viewer-strip thumb, ready before the first visitor.
+    warmThumbSprite();
 });

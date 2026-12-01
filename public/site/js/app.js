@@ -883,6 +883,8 @@
       newUrl += "?" + qs;
     }
     history.replaceState(null, "", newUrl);
+    // The hidden photo viewer reloads for the new set of photos (Photo overlay).
+    document.dispatchEvent(new Event("oww-filters-changed"));
   }
 
   /*
@@ -896,12 +898,10 @@
       if (!link) return;
 
       var qs = buildFilterQueryString();
-
-      if (!qs) return;
-
       var base = (link.getAttribute("href") || "").split("?")[0];
 
-      link.setAttribute("href", base + "?" + qs);
+      // (Also drops a query left from earlier filters once they're cleared.)
+      link.setAttribute("href", qs ? base + "?" + qs : base);
     },
     true,
   );
@@ -3379,8 +3379,14 @@
 
     var overlay = null, backdrop = null, frame = null;
     var openSlug = null, lastRect = null, lastSrc = "", clone = null, hiddenImg = null;
-    var state = { ready: false, flown: false, shown: false };
+    var state = { built: false, ready: false, flown: false, shown: false };
     var safety = 0;
+    // A viewer kept loaded in the (hidden) frame, so opening a photo needs no
+    // page load: `warm` = { qs } once it's ready for those filters,
+    // `warmLoading` = the filters it's being loaded for, `frameQs` = the
+    // filters of whatever viewer the frame holds (null: none).
+    var warm = null, warmLoading = null, frameQs = null;
+    var openId = 0, openedSlug = null, usingWarm = false, closing = false, freshUrl = "", freshQs = "";
     var galleryTitle = document.title;
 
     function ensureOverlay() {
@@ -3491,11 +3497,25 @@
       setTimeout(go, 120);
     }
 
+    // The viewer's strip and controls are built: show it now, without waiting
+    // for its big photo. The zoomed copy (above the frame) keeps covering the
+    // photo's spot until reveal() below.
+    // (The hidden viewer, already loaded, shows even mid-zoom: it keeps its
+    // photo hidden until reveal() so the flying copy is the only one seen.)
+    function showFrame() {
+      if (state.shown || !state.built || !(state.flown || usingWarm)) return;
+      frame.style.opacity = "1";
+    }
+
     function reveal() {
+      showFrame();
       if (state.shown || !state.ready || !state.flown) return;
       state.shown = true;
       clearTimeout(safety);
       frame.style.opacity = "1";
+      if (usingWarm) {
+        try { frame.contentWindow.postMessage({ type: "oww-reveal" }, location.origin); } catch (e) {}
+      }
       // The viewer fades in over the copy (.po-frame transition); drop the
       // copy only once it's fully covered, so the photo never blinks.
       setTimeout(removeClone, reduce ? 0 : 300);
@@ -3509,11 +3529,19 @@
     // photo opened later finds its whole strip already downloaded. Images
     // come from S3 over HTTP/1.1 (about 6 downloads at once), so doing this
     // ahead of time keeps them from queueing behind the big photo on open.
+    // With the thumbnail sprite (one image for the whole strip, see index.ejs)
+    // the separate thumbs aren't needed, and fetching them would only take
+    // S3 connections away from the big photo.
+    var HAS_SPRITE = !!document.querySelector('link[href^="/thumbs/"]');
+
     (function warmThumbs() {
+      if (HAS_SPRITE) return;
       var c = navigator.connection;
       if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ""))) return;
 
-      var queue = [], busy = 0, LIMIT = 3;
+      // 6 = the browser's per-host limit over HTTP/1.1 (S3), so the strip's
+      // thumbs are cached as soon as possible.
+      var queue = [], busy = 0, LIMIT = 6;
       function pump() {
         while (busy < LIMIT && queue.length) {
           var src = queue.shift();
@@ -3531,12 +3559,13 @@
         (getFacetPhotos() || []).forEach(function (p) { if (p.src) queue.push(p.src); });
         pump();
       }
-      // After the page's own photos (Flow's preload starts ~1.2s, Grid's ~1.5s).
+      // Soon after the page's own photos have loaded, so the viewer's strip
+      // finds its thumbs already cached when a photo is opened.
       window.addEventListener("load", function () {
         setTimeout(function () {
-          if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 3000 });
+          if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 1000 });
           else start();
-        }, 3000);
+        }, 800);
       });
     })();
 
@@ -3562,6 +3591,46 @@
       }
     }
 
+    function loadFresh() {
+      frameQs = freshQs;
+      setFrame(freshUrl);
+    }
+
+    // Load a viewer for the current filters into the hidden frame, so the
+    // next photo opened shows at once (see open()).
+    function warmUp() {
+      if (isOpen()) return;
+      var qs = buildFilterQueryString();
+      if ((warm && warm.qs === qs) || warmLoading === qs) return;
+      var photos = getFacetPhotos();
+      if (!photos) return;
+      var first = null;
+      for (var i = 0; i < photos.length && !first; i++) {
+        var p = photos[i];
+        if (photoMatchesFilters(function (name) { return p[name]; })) first = p;
+      }
+      if (!first) return;
+      ensureOverlay();
+      warm = null;
+      warmLoading = qs;
+      frameQs = qs;
+      setFrame("/photo/" + encodeURIComponent(first.slug) + "?" + (qs ? qs + "&" : "") + "embed=1");
+    }
+
+    var warmTimer = 0;
+    function scheduleWarmUp(delay) {
+      clearTimeout(warmTimer);
+      warmTimer = setTimeout(function () {
+        if ("requestIdleCallback" in window) requestIdleCallback(warmUp, { timeout: 2000 });
+        else warmUp();
+      }, delay);
+    }
+
+    // After the gallery has settled; and again whenever the filters change
+    // (the viewer's strip holds the filtered photos).
+    window.addEventListener("load", function () { scheduleWarmUp(1200); });
+    document.addEventListener("oww-filters-changed", function () { scheduleWarmUp(1500); });
+
     function open(link, fromHistory) {
       ensureOverlay();
       var href = link.getAttribute("href");
@@ -3569,15 +3638,30 @@
       if (!slug) return;
 
       openSlug = slug;
+      openedSlug = slug;
+      openId++;
+      closing = false;
       lastRect = null;
       lastSrc = "";
-      state = { ready: false, flown: false, shown: false };
+      state = { built: false, ready: false, flown: false, shown: false };
 
       if (flowSetPaused) flowSetPaused(true);
       document.documentElement.classList.add("po-open");
       overlay.hidden = false;
       frame.style.opacity = "0";
-      var frameUrl = href + (href.indexOf("?") === -1 ? "?" : "&") + "embed=1";
+      freshUrl = href + (href.indexOf("?") === -1 ? "?" : "&") + "embed=1";
+      freshQs = href.indexOf("?") === -1 ? "" : href.slice(href.indexOf("?") + 1);
+
+      // The hidden viewer already holds these photos: tell it which one to
+      // show (its strip is built, so it's ready almost at once). Otherwise a
+      // fresh viewer loads once the photo has landed (below).
+      usingWarm = !!(warm && warm.qs === freshQs);
+      warm = null;
+      warmLoading = null;
+      if (usingWarm) {
+        try { frame.contentWindow.postMessage({ type: "oww-show", slug: slug, id: openId }, location.origin); }
+        catch (e) { usingWarm = false; }
+      }
 
       backdrop.getAnimations().forEach(function (a) { a.cancel(); });
       backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 0 : DUR, easing: EASE, fill: "forwards" });
@@ -3589,7 +3673,7 @@
       // only loads once the photo has landed, so on a slow connection its
       // strip would otherwise fill in late. Its photos are the gallery's,
       // filtered and ordered the same, and a thumb is the photo's small copy.
-      preloadStripThumbs(slug);
+      if (!HAS_SPRITE) preloadStripThumbs(slug);
 
       // Fetch the exact image the viewer will show (same srcset and sizes as
       // viewer.js) while the photo flies: the copy switches to it once ready
@@ -3611,12 +3695,12 @@
         var aspect = img.naturalWidth ? img.naturalWidth / img.naturalHeight : from.width / from.height;
         fly(img, stageRect(aspect), from, "in", function () {
           state.flown = true;
-          setFrame(frameUrl);
+          if (!usingWarm) loadFresh();
           reveal();
         });
       } else {
         state.flown = true;
-        setFrame(frameUrl);
+        if (!usingWarm) loadFresh();
       }
 
       // Never leave the copy hanging if the viewer is slow to say it's ready.
@@ -3631,20 +3715,31 @@
       if (!overlay) return;
       overlay.hidden = true;
       frame.style.opacity = "0";
-      setFrame("about:blank");
+      closing = false;
       backdrop.getAnimations().forEach(function (a) { a.cancel(); });
       document.documentElement.classList.remove("po-open");
       document.title = galleryTitle;
       if (flowSetPaused) flowSetPaused(false);
+      // No viewer kept (it was still loading): load one for next time.
+      if (!warm) scheduleWarmUp(1500);
     }
 
     function close() {
       if (!isOpen()) return;
       clearTimeout(safety);
+      closing = true;
       frame.style.opacity = "0";
-      // Stop the viewer right away (its strip works every frame) so the
-      // shrink back has the thread to itself.
-      setFrame("about:blank");
+      // Pause the viewer right away (its strip works every frame) so the
+      // shrink back has the thread to itself — and keep it loaded, hidden,
+      // so the next photo opens without loading a page.
+      if (state.built && frameQs !== null) {
+        try { frame.contentWindow.postMessage({ type: "oww-hide" }, location.origin); } catch (e) {}
+        warm = { qs: frameQs };
+      } else {
+        setFrame("about:blank");
+        frameQs = null;
+        warm = null;
+      }
       backdrop.getAnimations().forEach(function (a) { a.cancel(); });
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 0 : DUR, easing: EASE, fill: "forwards" });
 
@@ -3674,14 +3769,40 @@
     window.addEventListener("message", function (e) {
       if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
       var d = e.data || {};
+
+      // Closed (or closing): only the hidden viewer saying it has loaded.
+      if (!isOpen() || closing) {
+        if (d.type === "oww-viewer-built" && d.id == null && warmLoading !== null) {
+          warm = { qs: warmLoading };
+          warmLoading = null;
+        }
+        return;
+      }
+      // Messages left over from the hidden viewer's own start-up, or from an
+      // earlier photo, don't count for this one.
+      if (usingWarm && (d.type === "oww-viewer-built" || d.type === "oww-viewer-ready") && d.id !== openId) return;
+      if (d.type === "oww-show-miss") {
+        if (usingWarm && d.id === openId) {
+          usingWarm = false;
+          if (state.flown) loadFresh();
+        }
+        return;
+      }
+
       if (d.rect) lastRect = d.rect;
       if (d.src) lastSrc = d.src;
       if (d.slug) openSlug = d.slug;
 
-      if (d.type === "oww-viewer-ready") {
-        state.ready = true;
+      if (d.type === "oww-viewer-built") {
+        state.built = true;
+        showFrame();
+      } else if (d.type === "oww-viewer-ready") {
+        state.built = state.ready = true;
         reveal();
       } else if (d.type === "oww-viewer-change") {
+        // Moved to another photo before the first one loaded: the zoomed
+        // copy is the wrong photo now, so hand over to the viewer.
+        if (!state.shown && d.slug !== openedSlug) { state.built = state.ready = true; reveal(); }
         history.replaceState({ owwPhoto: d.slug }, "", d.url);
         document.title = d.title;
       } else if (d.type === "oww-viewer-close") {

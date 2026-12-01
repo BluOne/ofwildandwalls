@@ -19,6 +19,9 @@
   <div id="flowField" tabindex="0" aria-label="Photo wall. Drag, scroll or use the arrow keys to explore."></div>
   <p id="flowHint" class="flow-hint">Drag to explore</p>
   <p id="flowEmpty" class="flow-empty" hidden>No photos match these filters.</p>
+  <%# The photo viewer's strip draws every thumb from this one image; fetched
+      in the background (low priority) so the strip is instant when a photo opens. %>
+  <% if (typeof thumbSpriteUrl !== 'undefined' && thumbSpriteUrl) { %><link rel="prefetch" as="image" href="<%= thumbSpriteUrl %>"><% } %>
   <script id="flowData" type="application/json"><%- JSON.stringify(typeof flowPhotos !== 'undefined' ? flowPhotos : []).replace(/</g, '\\u003c') %></script>
   <noscript>
     <ul class="flow-noscript">

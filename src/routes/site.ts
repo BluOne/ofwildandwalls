@@ -10,6 +10,8 @@ router.get("/", siteController.getGallery);
 // /grid still land somewhere sensible instead of 404ing.
 router.get("/grid", (req, res) => res.redirect("/"));
 router.get("/photo/:slug", siteController.getPhotoDetail);
+// One image holding every thumb of the photo viewer's strip.
+router.get("/thumbs/:version.webp", siteController.getThumbSpriteImage);
 
 // ── Site JSON APIs ────────────────────────────────────────────────────────────
 //

@@ -2,6 +2,7 @@ import pool from "../db";
 import { Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import { cdnUrl, s3KeyUrl, siteImageFields } from "../utils/imageVariants";
+import { getThumbSprite, getThumbSpriteBuffer, SpriteInput } from "../utils/thumbSprite";
 
 // ── DB row shapes ────────────────────────────────────────────────────────────
 
@@ -334,10 +335,15 @@ const getGallery = async (req: Request, res: Response) => {
       };
     });
 
+    // The viewer strip's thumbnail sprite (see thumbSprite.ts): the gallery
+    // fetches it in the background so the strip is instant when a photo opens.
+    const sprite = getThumbSprite(flowPhotos.map(p => ({ slug: p.slug, src: p.src })));
+
     res.render("index", {
       title: "Of Wild & Walls",
       photos,
       flowPhotos,
+      thumbSpriteUrl: sprite ? `/thumbs/${sprite.version}.webp` : "",
       cameras,
       hasMore,
       nextOffset: photos.length,
@@ -496,6 +502,17 @@ const getPhotoDetail = async (req: Request, res: Response) => {
     const cameras = buildCameraMenu(camRows, allPhotoRows);
     const details = { ...buildDetailsFromJoined(rows[0]), collections: collectionsOf(rows[0]) };
 
+    // One sprite holding every live photo's thumb (same set as the gallery's,
+    // so both pages share one cached file); null until it has been built.
+    const spriteItems: SpriteInput[] = allPhotoRowsRaw.map((r: any) => {
+      const p = mapToSitePhoto(r, {});
+      return { slug: p.slug, src: p.srcSmall || p.src };
+    });
+    const sprite = getThumbSprite(spriteItems);
+    const thumbSprite = sprite
+      ? { url: `/thumbs/${sprite.version}.webp`, w: sprite.width, h: sprite.height, rects: sprite.rects }
+      : null;
+
     res.render("detail", {
       title: photo.cap,
       photo,
@@ -503,6 +520,7 @@ const getPhotoDetail = async (req: Request, res: Response) => {
       cameras,
       details,
       filterQuery,
+      thumbSprite,
     });
   } catch (err) {
     console.error("Error rendering detail page:", err);
@@ -885,10 +903,33 @@ const getCollectionsAPI = async (req: Request, res: Response) => {
   }
 };
 
+/** Builds the thumbnail sprite ahead of the first visitor (called at startup). */
+export const warmThumbSprite = async () => {
+  try {
+    const [rows] = await pool.query<any[]>(`${SELECT_SITE_PHOTOS} WHERE p.live = 1 ORDER BY p.id DESC`);
+    getThumbSprite(rows.map((r: any) => {
+      const p = mapToSitePhoto(r, {});
+      return { slug: p.slug, src: p.srcSmall || p.src };
+    }));
+  } catch (err) {
+    console.error("Could not start the thumb sprite:", err);
+  }
+};
+
+/** GET /thumbs/:version.webp — the viewer strip's thumbnail sprite (see thumbSprite.ts) */
+const getThumbSpriteImage = (req: Request, res: Response) => {
+  const buf = getThumbSpriteBuffer(String(req.params.version || ""));
+  if (!buf) return res.status(404).send("Not found");
+  // The URL changes whenever the sprite does, so it can be cached for good.
+  res.set("Cache-Control", "public, max-age=31536000, immutable");
+  res.type("image/webp").send(buf);
+};
+
 export default {
   // rendered pages
   getGallery,
   getPhotoDetail,
+  getThumbSpriteImage,
   // JSON APIs
   getFlowAPI,
   getGridAPI,

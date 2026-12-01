@@ -16,6 +16,9 @@
   var LIST = DATA.photos || [];
   var ICONS = DATA.icons || {};
   var QS = DATA.filterQuery ? "?" + DATA.filterQuery : "";
+  // Thumbnail sprite: { url, w, h }; each photo's slice is p.sp = [x, y, w, h].
+  var SPRITE = DATA.sprite || null;
+  var BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
   var vStage = document.getElementById("vStage");
   var vRail = document.getElementById("vRail");
@@ -99,9 +102,23 @@
       // The ones on screen are decoded in step with the first paint, so they
       // never show an empty box for a frame or two.
       t.decoding = near ? "sync" : "async";
-      if ("fetchPriority" in t) t.fetchPriority = near ? "high" : "low";
-      t.src = p.thumb;
-      if (p.w && p.h) t.style.aspectRatio = p.w + " / " + p.h;
+      if (SPRITE && p.sp) {
+        // All thumbs come from one sprite image (one request instead of one
+        // per photo): a transparent <img> showing its slice as the background.
+        // Percentages keep the slice right at any displayed size.
+        var x = p.sp[0], y = p.sp[1], w = p.sp[2], h = p.sp[3];
+        t.src = BLANK;
+        t.style.aspectRatio = w + " / " + h;
+        t.style.backgroundImage = "url(" + SPRITE.url + ")";
+        t.style.backgroundSize = (SPRITE.w / w) * 100 + "% " + (SPRITE.h / h) * 100 + "%";
+        t.style.backgroundPosition =
+          (SPRITE.w > w ? (x / (SPRITE.w - w)) * 100 : 0) + "% " +
+          (SPRITE.h > h ? (y / (SPRITE.h - h)) * 100 : 0) + "%";
+      } else {
+        if ("fetchPriority" in t) t.fetchPriority = near ? "high" : "low";
+        t.src = p.thumb;
+        if (p.w && p.h) t.style.aspectRatio = p.w + " / " + p.h;
+      }
       b.appendChild(t);
       track.appendChild(b);
     });
@@ -292,7 +309,12 @@
     if (best >= 0 && best !== vPos) setActive(best);
   }
 
+  // Paused while the gallery keeps this viewer hidden for its next photo.
+  var railPaused = false, railLooping = false;
+
   function railLoop() {
+    if (railPaused) { railLooping = false; return; }
+    railLooping = true;
     layoutRail(!railSettled);
     railSettled = true;
     requestAnimationFrame(railLoop);
@@ -491,16 +513,61 @@
   scrollRailTo(start, false);
   layoutRail(true);
   railSettled = true;
+  railLooping = true;
   requestAnimationFrame(railLoop);
 
-  // In the gallery's frame: say when the first photo is on screen, so the
-  // gallery can swap its zoomed copy for the real viewer.
-  if (EMBED) {
-    var first = vImgs[start];
+  // In the gallery's frame: say when the strip is built (the gallery shows
+  // the viewer then, keeping its zoomed copy over the photo) and when photo k
+  // is on screen (the copy goes). `id` matches the gallery's request.
+  function announce(k, id) {
+    var extra = id == null ? {} : { id: id };
+    setTimeout(function () { tellParent("oww-viewer-built", extra); }, 0);
+    var img = vImgs[k];
     var sent = false;
-    var ready = function () { if (sent) return; sent = true; tellParent("oww-viewer-ready"); };
-    if (first.complete && first.naturalWidth) setTimeout(ready, 0);
-    else { first.addEventListener("load", ready, { once: true }); first.addEventListener("error", ready, { once: true }); }
+    var ready = function () { if (sent) return; sent = true; tellParent("oww-viewer-ready", extra); };
+    if (img.complete && img.naturalWidth) setTimeout(ready, 0);
+    else { img.addEventListener("load", ready, { once: true }); img.addEventListener("error", ready, { once: true }); }
     setTimeout(ready, 3000);
+  }
+
+  if (EMBED) {
+    announce(start);
+
+    // The gallery loads this viewer ahead of time, hidden, and reuses it:
+    // "oww-show" opens a photo without loading a page (its strip is already
+    // built), "oww-hide" pauses it again when the gallery closes it.
+    window.addEventListener("message", function (e) {
+      if (e.origin !== location.origin || e.source !== window.parent) return;
+      var d = e.data || {};
+      if (d.type === "oww-reveal") { viewer.classList.remove("v-await"); return; }
+      if (d.type === "oww-hide") {
+        viewer.classList.remove("v-await");
+        railPaused = true;
+        clearTimeout(urlTimer);
+        stopRail();
+        momentum = 0;
+        if (isFull) setFull(false);
+        if (detOpen) setDet(false);
+        return;
+      }
+      if (d.type !== "oww-show") return;
+      var k = LIST.findIndex(function (p) { return p.slug === d.slug; });
+      // Not in this viewer's photos: the gallery loads a fresh viewer instead.
+      if (k < 0) { tellParent("oww-show-miss", { id: d.id }); return; }
+      railPaused = false;
+      // The photo stays hidden until the gallery's zoomed copy lands ("oww-reveal").
+      viewer.classList.add("v-await");
+      if (isFull) setFull(false);
+      if (detOpen) setDet(false);
+      stopRail();
+      momentum = 0;
+      setActive(k);
+      clearTimeout(urlTimer); // the gallery already shows this photo's address
+      scrollRailTo(k, false);
+      layoutRail(true);
+      railSettled = true;
+      if (!railLooping) { railLooping = true; requestAnimationFrame(railLoop); }
+      announce(k, d.id);
+    });
   }
 })();
