@@ -2,6 +2,7 @@ import pool from "../db";
 import { Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import { cdnUrl, s3KeyUrl, siteImageFields } from "../utils/imageVariants";
+import { getThumbSprite, getThumbSpriteBuffer, SpriteInput } from "../utils/thumbSprite";
 
 // ── DB row shapes ────────────────────────────────────────────────────────────
 
@@ -99,6 +100,34 @@ const joinParts = (parts: any[], sep: string): string =>
   parts.map((v) => String(v || "").trim()).filter(Boolean).join(sep);
 
 /** Parse the JSON metadata column into a flat key→value map */
+/**
+ * The place a photo was taken, for the Location filter and its menu: the
+ * city picked from the list, else the free-text "Location" it was saved with
+ * (e.g. "Kanha", "Ranthambore" — most photos have this from before City existed).
+ */
+const placeOf = (row: any): string => {
+  if (row.country_city) return String(row.country_city).trim();
+  const m = parseMeta(row.metadata);
+  return String(m["Location"] || m["location"] || "").trim();
+};
+
+/**
+ * Everything the site's Search box looks through for one photo, as one
+ * lowercase string: titles, caption, category, collection, camera, lens,
+ * place and tags.
+ */
+const searchTextOf = (row: any): string => {
+  const meta = parseMeta(row.metadata);
+  return [
+    row.title, row.cap, row.ref, row.alt,
+    row.cat_name, row.cat_parent, row.col_name,
+    row.cam_brand, row.cam_model, row.len_brand, row.len_model,
+    meta["Camera"], meta["Lens"],
+    placeOf(row), row.country_state || row.state, row.country_name,
+    row.tags,
+  ].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, " ");
+};
+
 const parseMeta = (raw: any): Record<string, string> => {
   let arr: any[] = [];
   if (!raw) return {};
@@ -172,6 +201,10 @@ const mapToSitePhoto = (
     // even though they correctly showed up under the country filter. Falling back
     // to the free-text field only covers legacy rows with no country_id at all.
     state: (row as any).country_state || row.state || "",
+    // The picked city (countries.city), used by the Location filter.
+    city: placeOf(row),
+    // Text the Search box matches against (see searchTextOf).
+    search: searchTextOf(row),
     // detail-panel fields
     about: row.description || "",
     altNote: row.alt_note || "",
@@ -216,12 +249,16 @@ const buildCameraMenu = (
   return Object.entries(brandMap).map(([brand, models]) => ({ brand, models }));
 };
 
-/** SELECT statement joining entity tables by ID */
+/**
+ * SELECT statement joining entity tables by ID. Only published categories and
+ * collections are joined, so an unpublished one never shows on the site (its
+ * label, its description, or as a filter); the photo itself is still shown.
+ */
 const SELECT_SITE_PHOTOS = `
   SELECT
     p.*,
     cat.name AS cat_name,
-    cat.parent AS cat_parent,
+    catp.name AS cat_parent,
     col.name AS col_name,
     col.description AS col_desc,
     cam.brand AS cam_brand,
@@ -229,10 +266,13 @@ const SELECT_SITE_PHOTOS = `
     len.brand AS len_brand,
     len.model AS len_model,
     co.country AS country_name,
-    co.state AS country_state
+    co.state AS country_state,
+    co.city AS country_city
   FROM photos p
-  LEFT JOIN categories cat ON p.category_id = cat.id
-  LEFT JOIN collections col ON p.collection_id = col.id
+  LEFT JOIN categories cat ON p.category_id = cat.id AND cat.live = 1
+    AND NOT EXISTS (SELECT 1 FROM categories hp WHERE hp.name = cat.parent AND hp.live = 0)
+  LEFT JOIN categories catp ON catp.name = cat.parent AND catp.live = 1
+  LEFT JOIN collections col ON p.collection_id = col.id AND col.live = 1
   LEFT JOIN cameras cam ON p.camera_id = cam.id
   LEFT JOIN lenses len ON p.lens_id = len.id
   LEFT JOIN countries co ON p.country_id = co.id
@@ -281,9 +321,29 @@ const getGallery = async (req: Request, res: Response) => {
     const cameras = buildCameraMenu(camRows, photoRows);
     const hasMore = photos.length < total;
 
+    // Flow draws every live photo on one endless canvas (only the tiles on
+    // screen are mounted), so it gets the whole set up front, trimmed to what
+    // a tile and the filters need.
+    const [allRows] = await pool.query<any[]>(`${SELECT_SITE_PHOTOS} WHERE p.live = 1 ORDER BY p.id DESC`);
+    const flowPhotos = allRows.map(r => {
+      const p = mapToSitePhoto(r, {});
+      return {
+        slug: p.slug, t: p.cap || p.title, alt: p.alt,
+        src: p.srcSmall || p.src, srcset: p.srcset, w: p.width, h: p.height, c: p.color,
+        category: p.category, collection: p.collection, camera: p.camera, lens: p.lens,
+        country: p.country, state: p.state, city: p.city, year: p.year, search: p.search,
+      };
+    });
+
+    // The viewer strip's thumbnail sprite (see thumbSprite.ts): the gallery
+    // fetches it in the background so the strip is instant when a photo opens.
+    const sprite = getThumbSprite(flowPhotos.map(p => ({ slug: p.slug, src: p.src })));
+
     res.render("index", {
       title: "Of Wild & Walls",
       photos,
+      flowPhotos,
+      thumbSpriteUrl: sprite ? `/thumbs/${sprite.version}.webp` : "",
       cameras,
       hasMore,
       nextOffset: photos.length,
@@ -313,7 +373,9 @@ const getPhotoDetail = async (req: Request, res: Response) => {
     const filterLens = String(req.query.lens || "").trim().toLowerCase();
     const filterCountry = String(req.query.country || "").trim().toLowerCase();
     const filterYear = String(req.query.year || "").trim().toLowerCase();
-    const hasFilters = !!(filterCategory || filterCollection || filterCamera || filterLens || filterCountry || filterYear);
+    const filterSearch = String(req.query.search || "").trim().toLowerCase();
+    const searchWords = filterSearch.split(/\s+/).filter(Boolean);
+    const hasFilters = !!(filterCategory || filterCollection || filterCamera || filterLens || filterCountry || filterYear || filterSearch);
 
     const [allPhotoRowsRaw] = await pool.query<any[]>(
       `${SELECT_SITE_PHOTOS} WHERE p.live = 1 ORDER BY p.id DESC`
@@ -332,12 +394,21 @@ const getPhotoDetail = async (req: Request, res: Response) => {
           if ((r.country_name || "").trim().toLowerCase() !== filterCountry.replace("country::", "")) return false;
         } else if (filterCountry.startsWith("state::")) {
           if ((r.country_state || "").trim().toLowerCase() !== filterCountry.replace("state::", "")) return false;
+        } else if (filterCountry.startsWith("city::")) {
+          // "city::<city>|<state>" — a city name can repeat across states.
+          const [city, state] = filterCountry.replace("city::", "").split("|");
+          if (placeOf(r).toLowerCase() !== city) return false;
+          if ((r.country_state || "").trim().toLowerCase() !== (state || "")) return false;
         } else {
           const target = filterCountry;
           if ((r.country_name || "").trim().toLowerCase() !== target && (r.country_state || "").trim().toLowerCase() !== target) return false;
         }
       }
       if (filterYear && String(r.date || "").slice(0, 4) !== filterYear) return false;
+      if (searchWords.length) {
+        const text = searchTextOf(r);
+        if (!searchWords.every(w => text.includes(w))) return false;
+      }
       return true;
     };
 
@@ -355,6 +426,7 @@ const getPhotoDetail = async (req: Request, res: Response) => {
       filterLens ? `lens=${encodeURIComponent(req.query.lens as string)}` : "",
       filterCountry ? `country=${encodeURIComponent(req.query.country as string)}` : "",
       filterYear ? `year=${encodeURIComponent(req.query.year as string)}` : "",
+      filterSearch ? `search=${encodeURIComponent(req.query.search as string)}` : "",
     ].filter(Boolean).join("&");
 
     const buildDetailsFromJoined = (r: any) => {
@@ -380,7 +452,9 @@ const getPhotoDetail = async (req: Request, res: Response) => {
         dateLabel: formatMonthYear(r.date),
         // Display text for the detail panel, built here so the template
         // stays short (a code formatter once split a long one and broke it).
-        locationLabel: joinParts([gM("Location"), r.country_state || r.state, r.country_name], ", "),
+        // The picked city; photos saved before City existed fall back to the
+        // old free-text Location.
+        locationLabel: joinParts([r.country_city || gM("Location"), r.country_state || r.state, r.country_name], ", "),
         categoryLabel: joinParts([(catParent && catParent.trim().toLowerCase() !== "none") ? catParent : "", catName], " & "),
         location: gM("Location"),
         state: r.country_state || r.state || "",
@@ -389,6 +463,8 @@ const getPhotoDetail = async (req: Request, res: Response) => {
         category: catName,
         parentCategory: (catParent && catParent.trim().toLowerCase() !== "none") ? catParent : "",
         settings: gM("Settings"),
+        // "tiger, corbett" as stored; the viewer shows each as a chip.
+        tags: r.tags || "",
       };
     };
 
@@ -400,13 +476,42 @@ const getPhotoDetail = async (req: Request, res: Response) => {
       return p;
     };
 
+    // Every published collection each photo is in (a photo can be in several;
+    // photos.collection_id only holds the first). Shown as chips on the photo page.
+    const collectionsByPhoto: Record<number, string[]> = {};
+    const railIds = [...new Set([rows[0], ...allPhotoRows].map((r: any) => r.id))];
+    if (railIds.length) {
+      const [pcRows] = await pool.query<RowDataPacket[]>(
+        `SELECT pc.photo_id, col.name
+           FROM photo_collections pc
+           JOIN collections col ON col.id = pc.collection_id AND col.live = 1
+          WHERE pc.photo_id IN (?)
+          ORDER BY col.name ASC`,
+        [railIds]
+      );
+      pcRows.forEach(r => { (collectionsByPhoto[r.photo_id] ||= []).push(r.name); });
+    }
+    const collectionsOf = (r: any): string[] =>
+      collectionsByPhoto[r.id] || (r.col_name ? [r.col_name] : []);
+
     const photo = mapJoinedToSitePhoto(rows[0]);
     const photos = allPhotoRows.map(r => ({
       ...mapJoinedToSitePhoto(r),
-      details: buildDetailsFromJoined(r)
+      details: { ...buildDetailsFromJoined(r), collections: collectionsOf(r) }
     }));
     const cameras = buildCameraMenu(camRows, allPhotoRows);
-    const details = buildDetailsFromJoined(rows[0]);
+    const details = { ...buildDetailsFromJoined(rows[0]), collections: collectionsOf(rows[0]) };
+
+    // One sprite holding every live photo's thumb (same set as the gallery's,
+    // so both pages share one cached file); null until it has been built.
+    const spriteItems: SpriteInput[] = allPhotoRowsRaw.map((r: any) => {
+      const p = mapToSitePhoto(r, {});
+      return { slug: p.slug, src: p.srcSmall || p.src };
+    });
+    const sprite = getThumbSprite(spriteItems);
+    const thumbSprite = sprite
+      ? { url: `/thumbs/${sprite.version}.webp`, w: sprite.width, h: sprite.height, rects: sprite.rects }
+      : null;
 
     res.render("detail", {
       title: photo.cap,
@@ -415,6 +520,7 @@ const getPhotoDetail = async (req: Request, res: Response) => {
       cameras,
       details,
       filterQuery,
+      thumbSprite,
     });
   } catch (err) {
     console.error("Error rendering detail page:", err);
@@ -443,7 +549,7 @@ const getFlowAPI = async (req: Request, res: Response) => {
       [limit, offset]
     );
     const [collRows] = await pool.query<DBCollectionRow[]>(
-      "SELECT name, description FROM collections ORDER BY id ASC"
+      "SELECT name, description FROM collections WHERE live = 1 ORDER BY id ASC"
     );
 
     const collectionMap: Record<string, string> = {};
@@ -479,7 +585,7 @@ const getGridAPI = async (req: Request, res: Response) => {
       [limit, offset]
     );
     const [collRows] = await pool.query<DBCollectionRow[]>(
-      "SELECT name, description FROM collections ORDER BY id ASC"
+      "SELECT name, description FROM collections WHERE live = 1 ORDER BY id ASC"
     );
 
     const collectionMap: Record<string, string> = {};
@@ -518,7 +624,7 @@ const getPhotosAPI = async (req: Request, res: Response) => {
 
     const [photoRows] = await pool.query<DBPhotoRow[]>(sql, params);
     const [collRows] = await pool.query<DBCollectionRow[]>(
-      "SELECT name, description FROM collections ORDER BY id ASC"
+      "SELECT name, description FROM collections WHERE live = 1 ORDER BY id ASC"
     );
 
     const collectionMap: Record<string, string> = {};
@@ -559,7 +665,7 @@ const getPhotoBySlugAPI = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: "Photo not found" });
     }
     const [collRows] = await pool.query<DBCollectionRow[]>(
-      "SELECT name, description FROM collections ORDER BY id ASC"
+      "SELECT name, description FROM collections WHERE live = 1 ORDER BY id ASC"
     );
     const collectionMap: Record<string, string> = {};
     collRows.forEach(c => { collectionMap[c.name] = c.description || ""; });
@@ -583,7 +689,7 @@ const getPhotoBySlugAPI = async (req: Request, res: Response) => {
       lens: (d as any).len_model || getMeta("Lens"),
       date: d.date || "",
       dateLabel: formatMonthYear(d.date),
-      locationLabel: joinParts([getMeta("Location"), (d as any).country_state || d.state, (d as any).country_name], ", "),
+      locationLabel: joinParts([(d as any).country_city || getMeta("Location"), (d as any).country_state || d.state, (d as any).country_name], ", "),
       categoryLabel: joinParts([((d as any).cat_parent && String((d as any).cat_parent).trim().toLowerCase() !== "none") ? (d as any).cat_parent : "", (d as any).cat_name], " & "),
       location: getMeta("Location"),
       state: (d as any).country_state || d.state || "",
@@ -651,11 +757,16 @@ const getLensesAPI = async (req: Request, res: Response) => {
 };
 
 
-/** GET /api/categories — all categories with live photo count */
+/** GET /api/categories — published categories with live photo count */
 const getCategoriesAPI = async (req: Request, res: Response) => {
   try {
     const [catRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, name AS title, parent, description FROM categories ORDER BY name ASC"
+      // A sub-category of an unpublished parent is hidden too — otherwise the
+      // menu would list it under the hidden parent's name.
+      `SELECT c.id, c.name AS title, c.parent, c.description FROM categories c
+       WHERE c.live = 1
+         AND NOT EXISTS (SELECT 1 FROM categories hp WHERE hp.name = c.parent AND hp.live = 0)
+       ORDER BY c.name ASC`
     );
     const [photoRows] = await pool.query<RowDataPacket[]>(
       `${SELECT_SITE_PHOTOS} WHERE p.live = 1`
@@ -689,23 +800,51 @@ const getCategoriesAPI = async (req: Request, res: Response) => {
  */
 const getCountriesAPI = async (req: Request, res: Response) => {
   try {
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT co.country AS country, co.state AS state, COUNT(*) AS cnt
-       FROM photos p
-       JOIN countries co ON p.country_id = co.id
-       WHERE p.live = 1 AND p.country_id IS NOT NULL
-       GROUP BY co.country, co.state
-       ORDER BY co.country ASC, co.state ASC`
+    // Places photos were taken, for the Location menu: each city ("Kanha,
+    // Madhya Pradesh"), plus a whole-state entry for states that have photos
+    // with no city picked. Grouped by country; counts are live photos.
+    const [photoRows] = await pool.query<RowDataPacket[]>(
+      `${SELECT_SITE_PHOTOS} WHERE p.live = 1 AND p.country_id IS NOT NULL`
     );
+    // One row per (country, state, place) with its photo count.
+    const tally: Record<string, { country: string; state: string; city: string; cnt: number }> = {};
+    photoRows.forEach(r => {
+      const country = r.country_name || "";
+      if (!country) return;
+      const state = r.country_state || r.state || "";
+      const city = placeOf(r);
+      const k = [country, state, city.toLowerCase()].join("\u0000");
+      (tally[k] ||= { country, state, city, cnt: 0 }).cnt++;
+    });
+    const rows = Object.values(tally);
 
-    const groupMap: Record<string, { name: string; count: number }[]> = {};
+    type Place = { value: string; label: string; count: number };
+    const byCountry: Record<string, { total: number; cities: Place[]; states: Record<string, { all: number; noCity: number }> }> = {};
     rows.forEach(r => {
       const country = r.country || "Other";
-      if (!groupMap[country]) groupMap[country] = [];
-      groupMap[country].push({ name: r.state, count: Number(r.cnt) || 0 });
+      const state = r.state || "";
+      const cnt = r.cnt;
+      const g = (byCountry[country] ||= { total: 0, cities: [], states: {} });
+      g.total += cnt;
+      const st = (g.states[state] ||= { all: 0, noCity: 0 });
+      st.all += cnt;
+      if (r.city) {
+        g.cities.push({ value: `city::${r.city}|${state}`, label: state ? `${r.city}, ${state}` : r.city, count: cnt });
+      } else {
+        st.noCity += cnt;
+      }
     });
 
-    const countries = Object.entries(groupMap).map(([country, states]) => ({ country, states }));
+    const countries = Object.entries(byCountry)
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([country, g]) => {
+        const statePlaces: Place[] = Object.entries(g.states)
+          .filter(([state, st]) => state && st.noCity > 0)
+          .map(([state, st]) => ({ value: `state::${state}`, label: state, count: st.all }));
+        const places = g.cities.concat(statePlaces).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+        return { country, total: g.total, places };
+      });
+
     res.json({ success: true, count: countries.length, countries });
   } catch (err) {
     console.error("API error /api/countries:", err);
@@ -735,11 +874,11 @@ const getYearsAPI = async (req: Request, res: Response) => {
   }
 };
 
-/** GET /api/collections — all collections with live photo count */
+/** GET /api/collections — published collections with live photo count */
 const getCollectionsAPI = async (req: Request, res: Response) => {
   try {
     const [collRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, name AS title, description FROM collections ORDER BY name ASC"
+      "SELECT id, name AS title, description FROM collections WHERE live = 1 ORDER BY name ASC"
     );
     const [photoRows] = await pool.query<RowDataPacket[]>(
       `${SELECT_SITE_PHOTOS} WHERE p.live = 1`
@@ -764,10 +903,33 @@ const getCollectionsAPI = async (req: Request, res: Response) => {
   }
 };
 
+/** Builds the thumbnail sprite ahead of the first visitor (called at startup). */
+export const warmThumbSprite = async () => {
+  try {
+    const [rows] = await pool.query<any[]>(`${SELECT_SITE_PHOTOS} WHERE p.live = 1 ORDER BY p.id DESC`);
+    getThumbSprite(rows.map((r: any) => {
+      const p = mapToSitePhoto(r, {});
+      return { slug: p.slug, src: p.srcSmall || p.src };
+    }));
+  } catch (err) {
+    console.error("Could not start the thumb sprite:", err);
+  }
+};
+
+/** GET /thumbs/:version.webp — the viewer strip's thumbnail sprite (see thumbSprite.ts) */
+const getThumbSpriteImage = (req: Request, res: Response) => {
+  const buf = getThumbSpriteBuffer(String(req.params.version || ""));
+  if (!buf) return res.status(404).send("Not found");
+  // The URL changes whenever the sprite does, so it can be cached for good.
+  res.set("Cache-Control", "public, max-age=31536000, immutable");
+  res.type("image/webp").send(buf);
+};
+
 export default {
   // rendered pages
   getGallery,
   getPhotoDetail,
+  getThumbSpriteImage,
   // JSON APIs
   getFlowAPI,
   getGridAPI,

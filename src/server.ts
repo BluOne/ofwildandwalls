@@ -2,10 +2,13 @@ import path from "path";
 import express from "express";
 import cookieParser from "cookie-parser";
 import session from "express-session";
+import MySQLSessionStore from "./config/sessionStore";
 
 import siteRouter from "./routes/site";
 import adminRouter from "./routes/admin";
 import { imageBaseUrl } from "./utils/imageVariants";
+import { startBulkUploadWorker } from "./controllers/bulkUploadController";
+import { warmThumbSprite } from "./controllers/siteController";
 
 const app = express();
 
@@ -24,7 +27,8 @@ app.set("views", [
 ]);
 
 app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
+// 2 MB: a full Bulk upload draft (up to 1,000 grid rows) is sent as one JSON body.
+app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
 app.use(
@@ -42,6 +46,8 @@ app.use(
 app.use(
     session({
         secret: process.env.SESSION_SECRET!,
+        // Kept in MySQL so a server restart doesn't log the admin out.
+        store: new MySQLSessionStore(),
         resave: false,
         saveUninitialized: false,
         cookie: {
@@ -58,4 +64,8 @@ app.use("/admin", adminRouter);
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`Of Wild & Walls running on port ${PORT}`);
     console.log(`Admin panel available at /admin/photos`);
+    // Processes queued Bulk upload rows in the background.
+    startBulkUploadWorker();
+    // One image with every viewer-strip thumb, ready before the first visitor.
+    warmThumbSprite();
 });
