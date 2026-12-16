@@ -306,7 +306,7 @@ const validateRow = async (b: any, jobId: number | null) => {
     cap: str(b.cap) || title, ref: str(b.ref), alt: str(b.alt) || title,
     category_id: categoryId, collection_ids: collectionIds,
     camera_id: cameraId, lens_id: lensId, date,
-    country_id: countryId, state: stateName,
+    country_id: countryId, state: stateName, park: str(b.park).slice(0, 255),
     location: str(b.location), settings: str(b.settings),
     about: str(b.description), tags: str(b.tags),
     live: b.live === "live" ? "live" : "draft",
@@ -316,7 +316,7 @@ const validateRow = async (b: any, jobId: number | null) => {
 
 /** Only the fields a job keeps, so nothing else from the request is stored. */
 const PAYLOAD_KEYS = ["drive_url", "title", "slug", "slug_auto", "cap", "ref", "category_id", "collection_ids", "camera_id",
-  "lens_id", "date", "country_id", "location", "settings", "description", "tags", "alt", "live"];
+  "lens_id", "date", "country_id", "park", "location", "settings", "description", "tags", "alt", "live"];
 const pickPayload = (b: any) => {
   const out: Record<string, any> = {};
   PAYLOAD_KEYS.forEach(k => { if (b?.[k] !== undefined) out[k] = b[k]; });

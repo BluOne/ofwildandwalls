@@ -115,6 +115,12 @@
     country, a state fills in its country. Cities exist for India and the US. %>
 <%# City and State are search-as-you-type dropdowns (styled like the
     Collections picker); the script at the bottom wires them up. %>
+<%# Park / sanctuary: shown on the photo page in place of the city when set. %>
+<label class="label col-span-2">Park
+  <input class="field mt-1.5" name="park" value="<%= photo.park || '' %>" maxlength="255"
+    placeholder="e.g. Ranthambore National Park">
+  <span class="mt-1 block text-[11px] font-normal normal-case tracking-normal text-mute">Optional. Shown on the photo page before the city.</span>
+</label>
 <div class="label">
   <label for="city-input">City</label>
   <div class="relative mt-1.5" data-combo>

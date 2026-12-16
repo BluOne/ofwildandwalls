@@ -160,6 +160,7 @@
         { key: 'camera', label: 'Camera', width: 170, type: 'pick' },
         { key: 'lens', label: 'Lens', width: 170, type: 'pick' },
         { key: 'date', label: 'Date', width: 120, type: 'date', placeholder: 'dd/mm/yyyy' },
+        { key: 'park', label: 'Park', width: 190, placeholder: 'e.g. Ranthambore National Park' },
         { key: 'city', label: 'City', width: 170, type: 'pick' },
         { key: 'state', label: 'State / Region', width: 170, type: 'pick' },
         { key: 'country', label: 'Country', width: 150, type: 'pick' },
@@ -1064,6 +1065,7 @@
           lens_id: v.lens || null,
           date: v.date,
           country_id: v.location || null,
+          park: (v.park || '').trim(),
           location: '', // the free-text Location field is gone; City covers it
           settings: v.settings.trim(),
           description: v.description,
@@ -1079,7 +1081,7 @@
           link: p.drive_url || '', title: p.title || '', slug: p.slug || '', cap: p.cap || '', ref: p.ref || '',
           category: p.category_id ? String(p.category_id) : '', collections: (p.collection_ids || []).map(String),
           camera: p.camera_id ? String(p.camera_id) : '', lens: p.lens_id ? String(p.lens_id) : '', date: p.date || '',
-          location: p.country_id ? String(p.country_id) : '', place: p.location || '', settings: p.settings || '',
+          location: p.country_id ? String(p.country_id) : '', park: p.park || '', place: p.location || '', settings: p.settings || '',
           description: p.description || '', tags: p.tags || '', alt: p.alt || '', live: p.live === 'live' ? 'live' : 'draft'
         };
       }

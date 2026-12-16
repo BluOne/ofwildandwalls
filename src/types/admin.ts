@@ -16,6 +16,7 @@ export interface AdminPhoto {
   lens_id?: number | null;
   country_id?: number | null;
   state?: string;
+  park?: string;
   category: string;
   collection: string;
   camera: string;

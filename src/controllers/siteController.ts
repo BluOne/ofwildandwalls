@@ -454,7 +454,8 @@ const getPhotoDetail = async (req: Request, res: Response) => {
         // stays short (a code formatter once split a long one and broke it).
         // The picked city; photos saved before City existed fall back to the
         // old free-text Location.
-        locationLabel: joinParts([r.country_city || gM("Location"), r.country_state || r.state, r.country_name], ", "),
+        // Park (when set), then city, state, country.
+        locationLabel: joinParts([(r.park || "").trim(), r.country_city || gM("Location"), r.country_state || r.state, r.country_name], ", "),
         categoryLabel: joinParts([(catParent && catParent.trim().toLowerCase() !== "none") ? catParent : "", catName], " & "),
         location: gM("Location"),
         state: r.country_state || r.state || "",
@@ -689,7 +690,7 @@ const getPhotoBySlugAPI = async (req: Request, res: Response) => {
       lens: (d as any).len_model || getMeta("Lens"),
       date: d.date || "",
       dateLabel: formatMonthYear(d.date),
-      locationLabel: joinParts([(d as any).country_city || getMeta("Location"), (d as any).country_state || d.state, (d as any).country_name], ", "),
+      locationLabel: joinParts([((d as any).park || "").trim(), (d as any).country_city || getMeta("Location"), (d as any).country_state || d.state, (d as any).country_name], ", "),
       categoryLabel: joinParts([((d as any).cat_parent && String((d as any).cat_parent).trim().toLowerCase() !== "none") ? (d as any).cat_parent : "", (d as any).cat_name], " & "),
       location: getMeta("Location"),
       state: (d as any).country_state || d.state || "",

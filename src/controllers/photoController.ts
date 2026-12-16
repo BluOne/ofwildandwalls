@@ -144,7 +144,7 @@ const savePhotoCollections = async (photoId: number, ids: number[]) => {
 
 const blankPhoto = (): AdminPhoto => ({
   cap: "", slug: "", title: "", ref: "", category: "", collection: "", camera: "",
-  category_id: null, collection_id: null, camera_id: null, lens_id: null, country_id: null, state: "",
+  category_id: null, collection_id: null, camera_id: null, lens_id: null, country_id: null, state: "", park: "",
   date: "", about: "", altNote: "", tags: "", species: "", scientificName: "", src: "", alt: "",
   l: "", t: "", w: "", h: "", live: true, views: ["Flow", "Grid"],
   meta: []
@@ -171,6 +171,7 @@ const photoFromBody = (req: Request): AdminPhoto & Record<string, any> => {
     lens_id: req.body.lens_id ? parseInt(req.body.lens_id, 10) : null,
     country_id: req.body.country_id ? parseInt(req.body.country_id, 10) : null,
     state: (req.body.state || "").trim(),
+    park: (req.body.park || "").trim(),
     location: (req.body.location || "").trim(),
     settings: (req.body.settings || "").trim(),
     date: (req.body.date || "").trim(),
@@ -248,6 +249,7 @@ const mapDBPhotoToAdminPhoto = (row: DBPhotoRow, collectionDescriptions: Record<
     lens_id: row.lens_id || null,
     country_id: row.country_id || null,
     state: row.state || "",
+    park: row.park || "",
     category: row.category || "",
     collection: collectionName,
     aboutCollection: aboutCollection,
@@ -538,6 +540,7 @@ const insertPhotoFromBody = async (req: Pick<Request, "body">, file: UploadedFil
   const lens_id = req.body.lens_id ? parseInt(req.body.lens_id, 10) : null;
   const country_id = req.body.country_id ? parseInt(req.body.country_id, 10) : null;
   const state = (req.body.state || "").trim();
+  const park = (req.body.park || "").trim();
   const date = (req.body.date || "").trim();
   const about = (req.body.about || "").trim();
   const altNote = (req.body.altNote || "").trim();
@@ -557,11 +560,11 @@ const insertPhotoFromBody = async (req: Pick<Request, "body">, file: UploadedFil
       const [insertResult] = await pool.query<any>(
         `INSERT INTO photos (
           title, cap, slug, ref, url, s3_key, alt, category_id, collection_id, camera_id, lens_id, country_id, state, date, description, l, t, w, h, live, metadata, alt_note, tags,
-          species, scientific_name, drive_file_id,
+          species, scientific_name, drive_file_id, park,
           variant_base, variant_widths, img_width, img_height, img_color
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [title, cap, slug, ref, photoUrl, s3Key, alt, category_id, collection_id, camera_id, lens_id, country_id, state, date, about, l, t, w, h, live, metadata, altNote, tags || null,
-          species || null, scientificName || null, driveFileId,
+          species || null, scientificName || null, driveFileId, park || null,
           variants?.variant_base ?? null, variants?.variant_widths ?? null, variants?.img_width ?? null, variants?.img_height ?? null, variants?.img_color ?? null]
       );
       await savePhotoCollections(insertResult.insertId, collectionIds);
@@ -672,6 +675,7 @@ const updatePhoto = async (req: Request, res: Response) => {
     const lens_id = req.body.lens_id ? parseInt(req.body.lens_id, 10) : null;
     const country_id = req.body.country_id ? parseInt(req.body.country_id, 10) : null;
     const state = (req.body.state || "").trim();
+    const park = (req.body.park || "").trim();
     const date = (req.body.date || "").trim();
     const about = (req.body.about || "").trim();
     const altNote = (req.body.altNote || "").trim();
@@ -686,9 +690,9 @@ const updatePhoto = async (req: Request, res: Response) => {
 
     await pool.query(
       `UPDATE photos SET
-        title = ?, cap = ?, slug = ?, ref = ?, url = ?, s3_key = ?, alt = ?, category_id = ?, collection_id = ?, camera_id = ?, lens_id = ?, country_id = ?, state = ?, date = ?, description = ?, l = ?, t = ?, w = ?, h = ?, live = ?, metadata = ?, tags = ?
+        title = ?, cap = ?, slug = ?, ref = ?, url = ?, s3_key = ?, alt = ?, category_id = ?, collection_id = ?, camera_id = ?, lens_id = ?, country_id = ?, state = ?, park = ?, date = ?, description = ?, l = ?, t = ?, w = ?, h = ?, live = ?, metadata = ?, tags = ?
       WHERE slug = ?`,
-      [title, cap, slug, ref, photoUrl, s3Key, alt, category_id, collection_id, camera_id, lens_id, country_id, state, date, about, l, t, w, h, live, metadata, tags || null, targetSlug]
+      [title, cap, slug, ref, photoUrl, s3Key, alt, category_id, collection_id, camera_id, lens_id, country_id, state, park || null, date, about, l, t, w, h, live, metadata, tags || null, targetSlug]
     );
 
     await savePhotoCollections(existing.id, collectionIds);
