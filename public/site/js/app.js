@@ -1445,7 +1445,7 @@
       }
 
       chipsEl.innerHTML = items.map(function (x) {
-        return '<button type="button" class="oww-chip shrink-0 flex items-center gap-2 h-10 px-4 rounded-full bg-paper dark:bg-nightpill' +
+        return '<button type="button" class="oww-chip shrink-0 flex items-center gap-2 h-10 px-4 rounded-full bg-[rgba(238,238,238,0.88)] dark:bg-[rgba(38,38,38,0.82)] backdrop-blur-md' +
           ' text-[15px] whitespace-nowrap' +
           ' text-ink/85 dark:text-white/85 hover:text-ink dark:hover:text-white transition-colors" data-value="' + escAttr(x.label) + '">' +
           '<svg class="w-4 h-4 shrink-0 text-ink/45 dark:text-white/45" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"' +
