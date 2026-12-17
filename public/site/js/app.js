@@ -1342,12 +1342,31 @@
       try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
       renderChips();
       updateCount();
+      liftAboveKeyboard();
     }
 
     function close() {
       apply();
       bar.classList.remove("oww-searching");
+      bar.style.transform = "";
       fitFilterBar();
+    }
+
+    // Phones: the on-screen keyboard covers the bottom of the page instead
+    // of shrinking it (iOS Safari, and Chrome on Android), so the search bar
+    // — pinned to the bottom — would sit behind it. While searching, move the
+    // bar up by however much of the screen the keyboard takes, so it stays
+    // just above the keyboard with its suggestions.
+    var vv = window.visualViewport;
+    function liftAboveKeyboard() {
+      if (!vv) return;
+      if (!isOpen()) { bar.style.transform = ""; return; }
+      var hidden = window.innerHeight - vv.height - vv.offsetTop;
+      bar.style.transform = hidden > 1 ? "translateY(" + -Math.round(hidden) + "px)" : "";
+    }
+    if (vv) {
+      vv.addEventListener("resize", liftAboveKeyboard);
+      vv.addEventListener("scroll", liftAboveKeyboard);
     }
 
     // "10 photos": photos matching the search and any other filters.
