@@ -1336,9 +1336,12 @@
 
       input.value = activeFilters.search || "";
       bar.classList.add("oww-searching");
+      // Focus right away, inside the tap: phones (iOS Safari in particular)
+      // only open the keyboard for a focus that happens during the tap itself,
+      // not one made later on a timer.
+      try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
       renderChips();
       updateCount();
-      setTimeout(function () { input.focus(); }, 0);
     }
 
     function close() {
@@ -1443,7 +1446,7 @@
 
       chipsEl.innerHTML = items.map(function (x) {
         return '<button type="button" class="oww-chip shrink-0 flex items-center gap-2 h-10 px-4 rounded-full bg-paper dark:bg-nightpill' +
-          ' shadow-[0_4px_18px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_18px_rgba(0,0,0,0.5)] text-[15px] whitespace-nowrap' +
+          ' text-[15px] whitespace-nowrap' +
           ' text-ink/85 dark:text-white/85 hover:text-ink dark:hover:text-white transition-colors" data-value="' + escAttr(x.label) + '">' +
           '<svg class="w-4 h-4 shrink-0 text-ink/45 dark:text-white/45" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"' +
           ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[x.kind] + "</svg>" +
