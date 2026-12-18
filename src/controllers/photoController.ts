@@ -239,7 +239,8 @@ const mapDBPhotoToAdminPhoto = (row: DBPhotoRow, collectionDescriptions: Record<
   const aboutCollection = collectionDescriptions[collectionName] || "";
 
   return {
-    cap: row.cap || row.title || "",
+    // As saved: an empty hover caption stays empty in the edit form.
+    cap: row.cap || "",
     slug: row.slug || "",
     title: row.title || row.cap || "",
     ref: row.ref || "",

@@ -90,7 +90,7 @@
                                   <% const rowReturn="?page=" + (typeof pagination !=="undefined" ?
                                     pagination.currentPage : 1) + (typeof search !=="undefined" && search ? "&search=" +
                                     encodeURIComponent(search) : "" ); %>
-                                    <tr class="border-b border-[#f3ede4]" data-cap="<%= p.cap %>"
+                                    <tr class="border-b border-[#f3ede4]" data-cap="<%= p.cap || p.title %>"
                                       data-slug="<%= p.slug %>" data-category="<%= p.category %>"
                                       data-collection="<%= p.collection %>" data-camera="<%= p.camera %>"
                                       data-date="<%= p.date %>" data-live="<%= p.live ? 1 : 0 %>">
@@ -101,7 +101,7 @@
                                         </div>
                                       </td>
                                       <td class="td truncate font-medium">
-                                        <%= p.cap %>
+                                        <%= p.cap || p.title %>
                                       </td>
                                       <td class="td truncate text-xs text-mute">/<%= p.slug %>
                                       </td>
@@ -131,7 +131,7 @@
                                             class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full border border-line2 bg-white px-3.5 text-xs leading-none hover:bg-sand">Edit</a>
                                           <form method="post"
                                             action="/admin/photos/<%= p.slug %>/delete<%= rowReturn %>"
-                                            data-confirm="Delete <%= p.cap %>?">
+                                            data-confirm="Delete <%= p.cap || p.title %>?">
                                             <button type="submit"
                                               class="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full border border-line2 bg-white px-3.5 text-xs leading-none text-red-600 hover:bg-red-50 hover:border-red-200">Delete</button>
                                           </form>
