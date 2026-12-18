@@ -303,7 +303,7 @@ const validateRow = async (b: any, jobId: number | null) => {
   // The Add photo form's fields for insertPhotoFromBody.
   const body = {
     title, slug, slug_auto: slugTyped ? "0" : "1",
-    cap: str(b.cap) || title, ref: str(b.ref), alt: str(b.alt) || title,
+    cap: str(b.cap), ref: str(b.ref), alt: str(b.alt) || title,
     category_id: categoryId, collection_ids: collectionIds,
     camera_id: cameraId, lens_id: lensId, date,
     country_id: countryId, state: stateName, park: str(b.park).slice(0, 255),

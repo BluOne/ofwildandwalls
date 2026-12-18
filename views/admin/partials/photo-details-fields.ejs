@@ -35,7 +35,7 @@
 </div>
 <% } %>
 <label class="label">Category
-  <select class="field mt-1.5" name="category_id">
+  <select class="field mt-1.5" name="category_id" data-searchable>
     <option value="">Select category</option>
     <% var selCat = Number((photo.category_ids && photo.category_ids[0]) || photo.category_id); %>
     <% categories.forEach(function (c) { %>
@@ -46,7 +46,7 @@
 <% multiPicker("Collections", "collection_ids", (typeof collections !== "undefined" ? collections : []),
      photo.collection_ids || (photo.collection_id ? [photo.collection_id] : [])); %>
 <label class="label">Camera
-  <select class="field mt-1.5" name="camera_id">
+  <select class="field mt-1.5" name="camera_id" data-searchable>
     <option value="">Select camera</option>
     <% (typeof cameras !=="undefined" ? cameras : []).forEach(function (cam) { const
       camName=cam.brand ? (cam.brand + ' ' + cam.model) : cam.model; %>
@@ -57,7 +57,7 @@
   </select>
 </label>
 <label class="label">Lens
-  <select class="field mt-1.5" name="lens_id">
+  <select class="field mt-1.5" name="lens_id" data-searchable>
     <option value="">Select lens</option>
     <% (typeof lenses !=="undefined" ? lenses : []).forEach(function (l) { const
       lensName=l.brand ? (l.brand + ' ' + l.model) : l.model; %>
@@ -66,6 +66,10 @@
       </option>
       <% }); %>
   </select>
+</label>
+<label class="label">Settings (Field Data)
+  <input class="field mt-1.5" name="settings" value="<%= photo.settings || '' %>"
+    placeholder="1/125 · f/11 · ISO 100">
 </label>
 <label class="label">Date
   <%# Typed or pasted as dd/mm/yyyy; the hidden field posts yyyy-mm-dd as before. %>
@@ -111,16 +115,16 @@
     })();
   </script>
 </label>
-<%# Location is picked most-specific first: a city fills in its state and
-    country, a state fills in its country. Cities exist for India and the US. %>
-<%# City and State are search-as-you-type dropdowns (styled like the
-    Collections picker); the script at the bottom wires them up. %>
 <%# Park / sanctuary: shown on the photo page in place of the city when set. %>
 <label class="label col-span-2">Park
   <input class="field mt-1.5" name="park" value="<%= photo.park || '' %>" maxlength="255"
     placeholder="e.g. Ranthambore National Park">
   <span class="mt-1 block text-[11px] font-normal normal-case tracking-normal text-mute">Optional. Shown on the photo page before the city.</span>
 </label>
+<%# Location is picked most-specific first: a city fills in its state and
+    country, a state fills in its country. Cities exist for India and the US. %>
+<%# City and State are search-as-you-type dropdowns (styled like the
+    Collections picker); the script at the bottom wires them up. %>
 <div class="label">
   <label for="city-input">City</label>
   <div class="relative mt-1.5" data-combo>
@@ -151,13 +155,9 @@
     value="<%= photo.state || '' %>">
 </div>
 <label class="label">Country
-  <select id="country-select" class="field mt-1.5">
+  <select id="country-select" class="field mt-1.5" data-searchable>
     <option value="">Select country</option>
   </select>
-</label>
-<label class="label col-span-2">Settings (Field Data)
-  <input class="field mt-1.5" name="settings" value="<%= photo.settings || '' %>"
-    placeholder="1/125 · f/11 · ISO 100">
 </label>
 <label class="label col-span-2">About the photo
   <textarea class="field mt-1.5 resize-y" name="about" rows="3"
@@ -393,7 +393,7 @@
     function setState(row) {
       state = row;
       stateInput.value = row ? stateLabel(row) : '';
-      if (row) countrySelect.value = row.country;
+      if (row) { countrySelect.value = row.country; if (countrySelect.syncSearch) countrySelect.syncSearch(); }
     }
 
     // Suggestions narrow to whatever is already chosen further down.
@@ -444,7 +444,7 @@
 
     function pickState(row, typed) {
       state = row;
-      if (row) countrySelect.value = row.country;
+      if (row) { countrySelect.value = row.country; if (countrySelect.syncSearch) countrySelect.syncSearch(); }
       if (!typed) stateInput.value = row ? stateLabel(row) : '';
       // A city outside the chosen state no longer fits.
       if (city && (!state || city.state !== state.state || city.country !== state.country)) {
@@ -476,5 +476,102 @@
       countrySelect.value = saved.country;
     }
     sync();
+  })();
+</script>
+
+<%# Camera and Lens: type to narrow the list to the matching names (the
+    <select> stays as the form field, hidden; this box picks its option). %>
+<script>
+  (function () {
+    const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+
+    document.querySelectorAll('select[data-searchable]').forEach(function (sel) {
+      if (sel.dataset.searchReady) return;
+      sel.dataset.searchReady = '1';
+      const opts = Array.from(sel.options).filter(o => o.value).map(o => ({ value: o.value, text: o.textContent.trim() }));
+
+      const wrap = document.createElement('div');
+      wrap.className = 'relative mt-1.5';
+      wrap.innerHTML =
+        '<input type="text" class="field pr-9" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Type to search">' +
+        '<button type="button" aria-label="Clear" class="absolute right-2 top-1/2 hidden h-6 w-6 -translate-y-1/2 rounded-full text-[15px] leading-none text-mute hover:bg-sand hover:text-ink">&times;</button>' +
+        '<div role="listbox" class="absolute inset-x-0 top-full z-30 mt-1 hidden max-h-64 overflow-y-auto rounded-xl border border-line2 bg-white p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.12)]"></div>';
+      // Inline, not the `hidden` class: .field (display: block) would win over it.
+      sel.style.display = 'none';
+      sel.parentNode.insertBefore(wrap, sel);
+      const input = wrap.querySelector('input');
+      const clearBtn = wrap.querySelector('button');
+      const list = wrap.querySelector('[role="listbox"]');
+      let shown = [], active = -1;
+
+      function current() { return opts.find(o => o.value === sel.value) || null; }
+      function sync() {
+        const c = current();
+        input.value = c ? c.text : '';
+        clearBtn.classList.toggle('hidden', !c);
+      }
+      function close() { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); active = -1; }
+      function highlight(i) {
+        list.querySelectorAll('[data-i]').forEach(el => el.classList.toggle('bg-cream', Number(el.dataset.i) === i));
+        active = i;
+        const el = list.querySelector('[data-i="' + i + '"]');
+        if (el) el.scrollIntoView({ block: 'nearest' });
+      }
+      // Every typed word must appear in the name ("sony 400" finds "Sony FE 400-800mm").
+      function render(showAll) {
+        const words = showAll ? [] : input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        shown = opts.filter(o => { const t = o.text.toLowerCase(); return words.every(w => t.includes(w)); });
+        const cur = sel.value;
+        list.innerHTML = shown.length
+          ? shown.map((o, i) => '<div role="option" data-i="' + i + '" aria-selected="' + (o.value === cur) + '" class="cursor-pointer truncate rounded-lg px-2.5 py-2 text-[13px] hover:bg-cream ' +
+              (o.value === cur ? 'font-semibold text-pine' : 'text-ink') + '">' + esc(o.text) + '</div>').join('')
+          : '<p class="px-2.5 py-2 text-[12px] text-mute">' + (opts.length ? 'No match for “' + esc(input.value.trim()) + '”.' : 'None added yet.') + '</p>';
+        list.classList.remove('hidden');
+        input.setAttribute('aria-expanded', 'true');
+        active = -1;
+      }
+      function pick(o) {
+        sel.value = o ? o.value : '';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        sync();
+        close();
+      }
+
+      // Opening shows the whole list (the box holds the current pick's name).
+      input.addEventListener('focus', () => { input.select(); render(true); });
+      input.addEventListener('click', () => render(!!current() && input.value === current().text));
+      input.addEventListener('input', () => { clearBtn.classList.toggle('hidden', !input.value); render(false); });
+      input.addEventListener('keydown', function (e) {
+        const open = !list.classList.contains('hidden');
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!open) return render(true);
+          if (!shown.length) return;
+          highlight((active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length);
+        } else if (e.key === 'Enter') {
+          if (open) {
+            e.preventDefault();
+            const o = shown[active] || (shown.length === 1 ? shown[0] : null);
+            if (o) pick(o);
+          }
+        } else if (e.key === 'Escape') {
+          if (open) { e.preventDefault(); close(); sync(); }
+        }
+      });
+      list.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        const el = e.target.closest('[data-i]');
+        if (el) pick(shown[Number(el.dataset.i)]);
+      });
+      // Leaving the box without picking puts back the saved choice
+      // (an empty box clears it).
+      input.addEventListener('blur', function () {
+        if (!input.value.trim()) pick(null); else { close(); sync(); }
+      });
+      clearBtn.addEventListener('mousedown', e => e.preventDefault());
+      clearBtn.addEventListener('click', () => { pick(null); input.focus(); });
+      sel.syncSearch = sync; // for code that sets the value (City/State fill in Country)
+      sync();
+    });
   })();
 </script>
